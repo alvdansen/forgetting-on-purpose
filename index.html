@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Forgetting on Purpose: Generalization as the Quality Criterion for Small-Dataset LoRA Fine-Tuning</title>
+<meta name="description" content="A LoRA that reproduces its training images perfectly is not a well-trained model. A position paper from Alvdansen Labs on generalization as the quality criterion for small-dataset LoRA fine-tuning.">
+<meta name="author" content="Minta Carlson, Timothy Bielec — Alvdansen Labs">
+
+<link rel="canonical" href="https://alvdansen.github.io/forgetting-on-purpose/">
+
+<meta property="og:type" content="article">
+<meta property="og:title" content="Forgetting on Purpose: Generalization as the Quality Criterion for Small-Dataset LoRA Fine-Tuning">
+<meta property="og:description" content="A LoRA that reproduces its training images perfectly is not a well-trained model. A position paper from Alvdansen Labs on generalization as the quality criterion for small-dataset LoRA fine-tuning.">
+<meta property="og:url" content="https://alvdansen.github.io/forgetting-on-purpose/">
+<meta property="og:image" content="https://alvdansen.github.io/forgetting-on-purpose/figures/fig2-side-profile-3way.jpg">
+<meta property="og:image:alt" content="Side-profile prompt rendered three ways — chained LoRA varies, straight-baseline LoRA collapses to a single training-set pose, no-LoRA base model varies.">
+<meta property="og:site_name" content="Alvdansen Labs">
+<meta property="article:author" content="Minta Carlson">
+<meta property="article:author" content="Timothy Bielec">
+<meta property="article:published_time" content="2026-05-15">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Forgetting on Purpose: Generalization as the Quality Criterion for Small-Dataset LoRA Fine-Tuning">
+<meta name="twitter:description" content="A LoRA that reproduces its training images perfectly is not a well-trained model. A position paper from Alvdansen Labs.">
+<meta name="twitter:image" content="https://alvdansen.github.io/forgetting-on-purpose/figures/fig2-side-profile-3way.jpg">
+<style>
+  :root {
+    --ink: #1c1c1c;
+    --muted: #5a5a5a;
+    --rule: #d8d3c4;
+    --paper: #faf8f2;
+    --accent: #6b3a14;
+    --figbg: #f0ede2;
+    --figrule: #c8c2af;
+    --code-bg: #efeadb;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "Charter", "Iowan Old Style", Georgia, Cambria, serif;
+    font-size: 17px;
+    line-height: 1.55;
+    color: var(--ink);
+    background: var(--paper);
+    margin: 0;
+    padding: 0;
+  }
+  .container {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+  .wide {
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  header.paper {
+    margin-bottom: 50px;
+    padding-bottom: 28px;
+    border-bottom: 1px solid var(--rule);
+  }
+  header.paper h1 {
+    font-family: "Inter", system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 34px;
+    line-height: 1.2;
+    margin: 0 0 16px;
+    color: var(--ink);
+  }
+  header.paper .meta {
+    font-family: "Inter", system-ui, sans-serif;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  header.paper .meta strong { color: var(--ink); }
+  nav.toc {
+    background: var(--figbg);
+    border: 1px solid var(--figrule);
+    padding: 18px 24px;
+    margin: 32px 0 50px;
+    font-family: "Inter", system-ui, sans-serif;
+    font-size: 14px;
+  }
+  nav.toc h3 {
+    margin: 0 0 10px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  nav.toc ol {
+    margin: 0;
+    padding-left: 22px;
+    columns: 2;
+    column-gap: 32px;
+  }
+  nav.toc li { margin-bottom: 5px; break-inside: avoid; }
+  nav.toc a { color: var(--accent); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  h2 {
+    font-family: "Inter", system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 26px;
+    margin: 56px 0 18px;
+    padding-top: 24px;
+    border-top: 2px solid var(--ink);
+    color: var(--ink);
+  }
+  h3 {
+    font-family: "Inter", system-ui, sans-serif;
+    font-weight: 600;
+    font-size: 19px;
+    margin: 36px 0 12px;
+    color: var(--ink);
+  }
+  h4 {
+    font-family: "Inter", system-ui, sans-serif;
+    font-weight: 600;
+    font-size: 16px;
+    margin: 24px 0 8px;
+    color: var(--ink);
+  }
+  p { margin: 0 0 14px; }
+  blockquote {
+    border-left: 3px solid var(--accent);
+    padding: 4px 16px;
+    margin: 16px 0;
+    color: var(--muted);
+    font-style: italic;
+  }
+  ul, ol { margin: 12px 0; padding-left: 24px; }
+  li { margin-bottom: 6px; }
+  code {
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+    font-size: 14px;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--figrule);
+    padding: 14px 18px;
+    border-radius: 4px;
+    overflow-x: auto;
+    font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  strong { color: var(--ink); }
+  em { color: var(--ink); }
+  figure {
+    margin: 28px 0 32px;
+    padding: 18px;
+    background: var(--figbg);
+    border: 1px solid var(--figrule);
+    border-radius: 4px;
+  }
+  figure.wide-fig {
+    margin: 28px -160px 32px;
+  }
+  @media (max-width: 1080px) {
+    figure.wide-fig { margin: 28px 0 32px; }
+  }
+  figure .label {
+    font-family: "Inter", system-ui, sans-serif;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    margin-bottom: 8px;
+    font-weight: 600;
+  }
+  figure img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+    background: #fff;
+    border: 1px solid #c0baa3;
+  }
+  figure .pair {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  figure .pair > div { flex: 1 1 45%; min-width: 280px; }
+  figure .pair img { width: 100%; }
+  figure .sub-caption {
+    font-family: "Inter", system-ui, sans-serif;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 6px;
+  }
+  figure figcaption {
+    font-family: "Inter", system-ui, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink);
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--figrule);
+  }
+  figure figcaption .src {
+    display: block;
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: "JetBrains Mono", monospace;
+  }
+  /* Appendix E — preserve aspect ratios; constrain via max-width only */
+  #s-appe figure img {
+    max-width: 100%;
+    width: auto;
+    height: auto;
+    max-height: 520px;
+    object-fit: contain;
+    margin: 0 auto;
+    display: block;
+  }
+  #s-appe figure .pair { align-items: stretch; }
+  #s-appe figure .pair > div { flex: 1 1 48%; min-width: 280px; }
+  #s-appe figure .pair img { width: auto; max-height: 360px; }
+  hr {
+    border: 0;
+    border-top: 1px solid var(--rule);
+    margin: 40px 0;
+  }
+  .placeholder-note {
+    background: #fff5e1;
+    border: 1px dashed #c89a55;
+    color: #6b4520;
+    padding: 12px 16px;
+    border-radius: 4px;
+    font-family: "Inter", system-ui, sans-serif;
+    font-size: 13px;
+    margin: 20px 0 24px;
+  }
+  .placeholder-note .ph-label {
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-size: 11px;
+    color: #8a4a16;
+    margin-right: 8px;
+  }
+  .toc-link::before { content: "§"; margin-right: 4px; }
+  details { margin: 12px 0; }
+  details summary { cursor: pointer; font-family: "Inter", system-ui, sans-serif; font-size: 13px; color: var(--accent); }
+  details summary:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<header class="paper">
+  <h1>Forgetting on Purpose: Generalization as the Quality Criterion for Small-Dataset LoRA Fine-Tuning</h1>
+  <div class="meta">
+    <strong>Alvdansen Labs</strong><br>
+    Minta Carlson, Timothy Bielec<br>
+    May 2026
+  </div>
+</header>
+
+<nav class="toc">
+  <h3>Sections</h3>
+  <ol>
+    <li><a href="#s-abstract" class="toc-link">Abstract</a></li>
+    <li><a href="#s-1" class="toc-link">Introduction</a></li>
+    <li><a href="#s-2" class="toc-link">Why Hand-Drawn Illustration Is Hard</a></li>
+    <li><a href="#s-3" class="toc-link">The Five Tells</a></li>
+    <li><a href="#s-4" class="toc-link">Generalization as the Quality Criterion</a></li>
+    <li><a href="#s-5" class="toc-link">Chained Training: A Methodology</a></li>
+    <li><a href="#s-6" class="toc-link">Field Observations</a></li>
+    <li><a href="#s-7" class="toc-link">Limitations and Future Work</a></li>
+    <li><a href="#s-8" class="toc-link">Related Work</a></li>
+    <li><a href="#s-9" class="toc-link">Conclusion</a></li>
+    <li><a href="#s-app">Appendices</a></li>
+    <li><a href="#s-appe">Figure & Composite Inventory (App. E)</a></li>
+  </ol>
+</nav>
+
+<section id="s-abstract">
+<h2>Abstract</h2>
+<p>A LoRA that reproduces its training images perfectly is not a well-trained model. It is a memorization device. This article argues that <strong>generalization within the trained concept</strong> is the right quality criterion for small-dataset LoRA fine-tuning, and proposes a five-tell diagnostic framework — base capability degradation, concept narrowing, caption rigidity, entanglement leak, and visual signature reproduction — for identifying when a LoRA has crossed from learning into memorization. We then describe a chained training schedule we use in our own work, which rotates through dataset subsets before reintroducing the full combined dataset for a final consolidation phase. This methodology has roots in early Stable Diffusion 1.5-era practitioner trainers, where dataset switching was first-class in the UI; in modern trainers it must be reconstructed manually. We report a paired A/B run on Qwen-Image at two scales — a 244-image illustration style LoRA and a 27-image character LoRA — comparing chained training against a monotonic straight-baseline twin under matched conditions. Both runs produce competent results that pass the five-tell diagnostic without obvious failure on either side, and the hyperparameter recipe we use proves itself viable for Qwen-Image at these scales. We observe specific signals of chained-side flexibility advantages, but the gap is not dramatic enough at these dataset sizes to claim a general methodological advantage from this experiment alone. The natural next test is at smaller and harder dataset sizes where overfitting is more likely to surface; we identify that as the experimental program this position paper opens onto rather than closes.</p>
+<blockquote><em>This is a methodological position paper. Quantitative validation is offered as future work.</em></blockquote>
+</section>
+
+<section id="s-1">
+<h2>1. Introduction</h2>
+<p>A LoRA that reproduces its training images perfectly is not a well-trained model. It is a memorization device wearing a trained model's clothes.</p>
+<p>The small-dataset LoRA training community has converged on a set of practical hyperparameters — rank and alpha values, learning rates, EMA decay, caption dropout — but has not converged on what <em>well-trained</em> actually means. Some practitioners aim for maximum fidelity to training images: a generation should be indistinguishable from a held-out training-set image. Others aim for maximum prompt flexibility: the trained concept should compose cleanly with arbitrary scene descriptions. These are different goals, and the community lacks a shared criterion for choosing between them.</p>
+<p>This article proposes that <strong>generalization within the target concept</strong> is the right quality criterion. A LoRA that perfectly reproduces its training set but cannot generalize across pose, framing, lighting, or composition within its target concept has failed at the only thing fine-tuning is supposed to deliver beyond the dataset itself. We argue this is not aesthetic preference but a definitional claim: a model that does not generalize has not learned, regardless of how visually accurate its individual outputs look.</p>
+<p>This paper aims to make three contributions:</p>
+<ol>
+  <li><strong>A practitioner-readable organization of established failure modes</strong> — the five tells. Each tell has its own academic name and citeable failure-mode literature; the contribution here is grouping them into a single diagnostic that maps onto what a practitioner can actually read off a comparison grid.</li>
+  <li><strong>A position on quality criterion</strong> — that generalization within the concept is the load-bearing measure of training quality, and that the five tells collectively operationalize what to look for.</li>
+  <li><strong>A practitioner-history retrospective</strong> on a training methodology — chained dataset rotation with final reintroduction — that was once first-class in early diffusion trainer UIs, has not propagated forward to modern toolchains, and which, in a paired A/B run we describe in §6, is performing better than its monotonic counterpart. We surface this observation as worth investigating, not as a recommendation to adopt.</li>
+</ol>
+<p>This is Part 1 of a multi-model methodology series. Part 2 will examine the same thesis under additional base model architectures. Part 3 will extend the framework toward video-LoRA training for hand-drawn animation physics.</p>
+</section>
+
+<section id="s-2">
+<h2>2. Why Hand-Drawn Illustration Is Hard for Diffusion Models</h2>
+<p>Before describing failure modes in fine-tuning, we need to establish why hand-drawn illustration in particular is theoretically more prone to them. This section summarizes findings we have collected in earlier internal research and points the reader to the underlying literature for depth.</p>
+
+<h3>2.1 The organic-deterministic spectrum</h3>
+<p>Latent diffusion models do not treat all styles equally. There is an axis along which painterly content is <em>native</em> to the denoising process, and hand-drawn line-art content is <em>misaligned</em> with it. Painterly styles — oils, watercolors, gouache — are low-frequency dominant: their compositions are built from smooth gradients, blended fields, and continuous tonal transitions. These properties match how denoising operates.</p>
+<p>At the other end of the same axis: hand-drawn line art and animation, which are high-frequency dominant. Their compositions live in the gradient <em>discontinuities</em> — line pressure variation, hatching, hand-driven irregularities, ink edges. These features fight the denoising process rather than ride it. Pixel art lies at a further extreme of determinism that conflicts with continuous latent representations.</p>
+<p>Other style families fall predictably along this axis and are worth flagging as candidates for future testing of the same hypothesis. Toward the low-frequency end: oil painting, gouache, watercolor wash, sumi-e ink wash, color field painting — all dominated by continuous tonal transitions. Toward the high-frequency end: etching and engraving, halftone and risograph print, stippling, woodcut and linocut prints, fine ink hatching. Pixel art is the deterministic-grid extreme. Photography sits in the middle, leaning to whichever frequency band its subject and lighting dictate. Whether the chained-vs-monotonic training behavior we describe in §6 differs predictably across these style families is an open question and a direct next experiment.</p>
+
+<h3>2.2 Theoretical grounding</h3>
+<p>Three established results converge on the same prediction.</p>
+<p><strong>Diffusion is spectral autoregression.</strong> Dieleman (2024) characterizes diffusion models as denoising in frequency order — low frequencies first, high frequencies last [1]. Painterly content is low-frequency dominant, so painterly styles are recovered early and stably in the denoising trajectory. Hand-drawn content is high-frequency dominant; its essential features appear late in denoising, after the model has already committed to a composition that may not accommodate them.</p>
+<p><strong>VAE compression compounds the penalty.</strong> Yao et al. (CVPR 2025) demonstrate that the latent space used by modern diffusion models is itself a high-frequency-discarding compression [2]. High-frequency styles lose information <em>twice</em> — once in VAE encoding, once in diffusion's spectral bias. By the time a sketch style LoRA is trying to teach the model line quality, both the latent representation and the denoising trajectory are in opposition.</p>
+<p><strong>Line art specifically.</strong> Recent work (LineArt, 2024) shows that line art requires dedicated frequency-aware handling to be reliably generated by diffusion models at all [3]. Standard fine-tuning approaches that work for painterly styles routinely produce blurry, smoothed-out outputs when applied to line-art datasets.</p>
+
+<h3>2.3 Implication for LoRA fine-tuning</h3>
+<p>The three points below are theoretical risk profiles drawn from the spectral-bias and VAE-compression literature in §2.2, not empirical claims. Hand-drawn LoRAs need to push the base model against its priors. We expect this to make them:</p>
+<ul>
+  <li>Harder to train — the LoRA needs more parameter movement to overcome the prior.</li>
+  <li>More prone to overfitting — because the only way to overcome the prior is to commit hard to training-set statistics.</li>
+  <li>More likely to exhibit the failure modes we describe in §3.</li>
+</ul>
+<p>We have not benchmarked every illustration LoRA against every painterly LoRA, and we do not claim that every hand-drawn LoRA exhibits these risks more severely in practice. What this risk profile does justify is the <em>choice</em> to apply more anti-overfitting precaution in this domain than community defaults assume — which is what we do, and what we describe in §5.</p>
+</section>
+
+<section id="s-3">
+<h2>3. The Five Tells: A Diagnostic Framework</h2>
+<p>Overfitting is often discussed as a single phenomenon. It is not. In LoRA fine-tuning, overfitting splits into at least five distinct failure modes, each with its own academic name in the recent literature, its own detection method, and its own consequence at inference time. Calling all of them "overfitting" is the imprecision that lets bad models look good — and lets practitioners ship them without realizing what they've shipped.</p>
+<p>We name and operationalize the five tells below. Each is a citeable failure mode; collectively, they are how we read a LoRA's actual training state independent of fidelity to specific training images.</p>
+<p>Each tell is presented as a diagnostic question to ask of a comparison grid, defined in prose only. Specific empirical instances from our own paired runs — where they surfaced cleanly — are reported in §6 alongside the relevant findings. Not every tell produced a clean failure example in our data, and we deliberately do not illustrate them with synthesized or mocked-up failures; the framework's value is the question it asks, not a curated gallery of breakage.</p>
+
+<h3>3.1 Tell #1 — Base capability degradation</h3>
+<p><strong>Definition.</strong> LoRA-applied generation of off-distribution prompts degrades versus the base model. The fine-tune has consumed capacity that the base model previously used for unrelated generation.</p>
+<p><strong>Academic name.</strong> <em>Open-world forgetting</em> (Heng &amp; Soh, 2024) [4], or <em>concept-agnostic overfitting</em> (Infusion, ACM MM 2024) [5]. Heng &amp; Soh build a Color Drift Index over CIE chromaticity and observe accuracy drops above 60% on classes unrelated to the customization concept across DreamBooth and Custom Diffusion. Infusion measures the same phenomenon via latent Fisher divergence on non-customized concepts.</p>
+<p><strong>Detection.</strong> Compare LoRA-applied generations to no-LoRA generations on prompts unrelated to the trained concept. If the LoRA-applied output degrades the prompt that has nothing to do with the LoRA's subject, base capability has been damaged. The <code>no_lora</code> baseline row in any comparison grid is the operational form of this test.</p>
+<p><strong>Why it matters.</strong> A LoRA that breaks the base model is unusable in any pipeline that mixes LoRAs or that wants to retain access to the model's underlying capabilities. It is the most strictly defined failure mode of the five and the one most directly responsible for the academic <em>catastrophic forgetting</em> term.</p>
+
+<p><strong>Example description.</strong> In a comparison grid, the failure surfaces in the <code>no_lora</code> baseline row versus late-checkpoint LoRA rows on prompts unrelated to the trained concept. The baseline row renders the prompt correctly; later LoRA rows render the same prompt with quality drops — washed colors, missing scene elements, broken composition, or unexpected visual artifacts that have nothing to do with the LoRA's subject. The fingerprint of Tell #1 is that the degradation tracks the LoRA's training duration, getting worse at later checkpoints.</p>
+
+<h3>3.2 Tell #2 — Concept narrowing (mode collapse)</h3>
+<p><strong>Definition.</strong> Output variance falls below prompt variance. The LoRA reproduces a narrow template regardless of what the prompt actually asks for. Eight diverse prompts produce eight visually similar outputs.</p>
+<p><strong>Academic name.</strong> <em>Concept-specific overfitting</em> (Infusion, ACM MM 2024) [5]; the image-similarity / text-similarity tradeoff in T-LoRA (AAAI 2026) [6]. T-LoRA shows that fine-tuning during the noisiest denoising timesteps reinforces background and compositional elements from the training data, narrowing the LoRA's effective output distribution. AutoLoRA (2024) [7] approaches the same phenomenon via automated rank selection.</p>
+<p><strong>Detection.</strong> Vary the prompt parameters that <em>should</em> vary the output — pose, expression, framing, scene context, lighting. If outputs do not vary, the concept has collapsed to a fixed point. A grid with diverse prompt columns and matched seeds is the cheapest form of this measurement. Varying the random seed at a fixed prompt is the complementary form, and is the diagnostic the §6.3 seed-variance test uses.</p>
+<p><strong>Why it matters.</strong> A LoRA that ignores prompt diversity is uncontrollable. It is also the most common failure mode in our experience and the one most directly responsible for "this LoRA only makes one kind of image" complaints in practitioner communities. Worth noting: the fact that LoRAs exist as an external delta on top of the base model is part of what allows this failure to be partially papered over at inference — which is why model cards commonly recommend strengths of 0.8 or 0.9 rather than 1.0. That is a hack. LoRAs are themselves a hack. But a model that requires its strength to be reduced at inference to behave is not, strictly, a well-trained one — it is a model whose training endpoint was past the useful range, with the strength dial used to walk it back.</p>
+
+<p>This failure also surfaces at the base-model level, not only in LoRA fine-tunes. Figure 1 in §4.1 shows Qwen-Image rendering four hyper-consistent silver-haired anime girls with round glasses across four different seeds on a minimally-specified anime portrait prompt — a Tell #2 signature inherent to the base prior, which any downstream LoRA built on this foundation will inherit unless training specifically pulls against it.</p>
+
+<p><strong>Example description.</strong> In a comparison grid with prompts that should produce varied outputs — different poses, framings, expressions, scene contexts — the late-checkpoint LoRA rows produce outputs that look visibly similar across columns. The trained subject keeps appearing in the same pose, the same framing, or the same lighting setup. In the seed-variance form of the test, a single prompt rendered with four different seeds produces a 2×2 of near-identical outputs instead of four distinct ones. We surface a concrete instance of this from our paired runs in §6.3.</p>
+
+<h3>3.3 Tell #3 — Caption / token rigidity</h3>
+<p><strong>Definition.</strong> The concept only fires on training-time caption phrasings; paraphrases break it. The LoRA has not learned the concept abstractly — it has learned a narrow mapping from specific token sequences to specific output regions.</p>
+<p><strong>Academic name.</strong> <em>Caption-conditioned identity binding failure</em>; related to the identity-prompt consistency literature in T-LoRA and the prior-preservation framing of DreamBooth (Ruiz et al., 2022) [8]. The failure surfaces when the LoRA's trained binding to specific captioning phrasings is brittle to alternative natural-language descriptions of the same concept.</p>
+<p><strong>Detection.</strong> Take a prompt that produces a successful LoRA output. Paraphrase it. Test whether the trained concept survives. If "linnea smiling" produces the character but "a happy linnea" or "linnea looking pleased" do not, the LoRA's identity binding is rigid. In our experience, caption-token rigidity often shows up in LoRAs trained with too-high learning rates and too-low ranks — it is a tell for an overoptimized training pipeline, not just an overlong one.</p>
+<p><strong>Why it matters.</strong> Rigid LoRAs cannot be composed with other concepts or prompted naturalistically. They become fragile gadgets that only work under specific incantations — which limits their utility as production assets.</p>
+
+<p><strong>Example description.</strong> The trained concept fires reliably when prompted with the exact caption phrasings used during training, but a paraphrase produces unrecognizable or significantly weaker output. A grid built by rendering the same target idea through training-phrasing versus paraphrased-phrasing shows the LoRA's effect vanishing or degrading as the prompt drifts from the training caption vocabulary. The failure is binary on the trigger side — present at training phrasings, absent at paraphrases — rather than a smooth degradation.</p>
+
+<h3>3.4 Tell #4 — Entanglement leak</h3>
+<p><strong>Definition.</strong> The LoRA's trained concept appears unbidden in unrelated prompts. The fine-tune has fused the concept with the LoRA itself rather than with its trigger condition, so the concept leaks into outputs where it was never requested.</p>
+<p><strong>Academic name.</strong> <em>Concept entanglement</em> in DreamBooth-style customization; closely related to the prior-preservation motivation of DreamBooth and to the entanglement failure modes documented in ConceptGuard (Guo &amp; Jin, CVPR 2025) [10]. The base-model prior has been globally biased toward the trained concept rather than locally specialized to its trigger.</p>
+<p><strong>Detection.</strong> Use stress prompts in unrelated contexts. If the trained character appears in a kitchen-interior DSLR prompt that contains no character reference, the LoRA cannot be turned off. The original v1 linnea grid in this work included exactly such an adversarial prompt for this purpose, and the v3 arc retains it as the p7_adversarial column.</p>
+<p><strong>Why it matters.</strong> A LoRA that cannot be selectively activated is harder to use in mixed pipelines or in commercial workflows where prompt control matters. This is a lesser issue in practice today than it once was, since current community practice tends to load only the LoRA(s) needed for a given concept rather than stacking many at once. Even so, the lead author's working hypothesis is that the deeper cause of entanglement leak is that text tokenization is not a fully clean signal for image conditioning — and that some part of the leak we see in fine-tuned diffusion models is downstream of that mismatch rather than of training pathology per se. This is an active area of our own investigation.</p>
+
+<p><strong>Example description.</strong> A prompt that has nothing to do with the trained concept renders cleanly at the <code>no_lora</code> baseline but progressively pulls in elements of the trained concept at later LoRA checkpoints. An architectural-interior prompt starts rendering the trained character's face on a person who was never described; a non-character scene starts inheriting the trained style on objects that have no reason to wear it. The fingerprint is unintended re-appearance of the LoRA's subject or signature in contexts where the prompt did not call for it.</p>
+
+<h3>3.5 Tell #5 — Visual signature reproduction</h3>
+<p><strong>Definition.</strong> Identifiable artifacts from the source dataset appear consistently across generations — recurring compression noise, specific lighting hooks, particular compositional angles, idiosyncratic background patterns. The LoRA has not learned the concept or the concept has not been clearly communicated during training; it has learned the dataset. In our experience this most often shows up when training proceeds with rigidly templated prompts or no prompts at all — and it is much more prevalent in older base-model architectures (SD-class) than in modern ones, since the move to dual text encoders with T5 has substantially reduced how often we see this failure in practice.</p>
+<p><strong>Academic name.</strong> <em>Memorization</em> in the formal sense — verbatim or near-verbatim reproduction of training distribution properties. Studied across multiple recent works on diffusion model memorization, and operationalized in the open-world forgetting literature (Heng &amp; Soh, 2024) [4].</p>
+<p><strong>Detection.</strong> Inspect many generations, especially across diverse prompts. Watch for recurring signatures that should <em>not</em> be present given the prompt content — e.g. the same studio lighting setup appearing in fantasy and indoor and outdoor and sci-fi scenes alike. The grid format makes this visually cheap.</p>
+<p><strong>Why it matters.</strong> Visual signature reproduction is the most visible indicator that the LoRA has memorized rather than learned. It is also the most direct argument against a fidelity-first quality criterion — fidelity is preserved here, but the model is producing the same artifact patterns regardless of context, which is the opposite of generalization.</p>
+<p><strong>Example description.</strong> Across diverse prompts that share no compositional logic — an interior, an outdoor landscape, a vehicle scene, a closeup portrait — recurring visual signatures from the training distribution surface in all of them. The same lighting setup, the same camera angle, the same background pattern, or the same compositional cliché appears regardless of what the prompt is actually asking for. The fingerprint is consistency across prompts that should not be consistent — and the simplest way to read it is to scan a late-checkpoint row of a diverse-prompt grid and ask whether anything recurs that has no business recurring.</p>
+
+<h3>3.6 The framework as a whole</h3>
+<p>The five tells are not orthogonal. A LoRA that exhibits concept narrowing typically also exhibits visual signature reproduction; a LoRA with entanglement leak often also has base capability degradation. They correlate because they share underlying causes — most fundamentally, parameter commitment to training-set statistics in excess of what the concept abstraction warrants.</p>
+<p>We do not claim the five are exhaustive. Other failure modes have been documented in the literature — exposure bias, identity drift across multi-character prompts, sampler-conditioned brittleness. We claim only that the five we describe are <em>collectively sufficient</em> to identify the most common cases of overfitting-as-memorization in small-dataset LoRA fine-tuning, and that they map cleanly onto what a practitioner can read off a comparison grid without instrumentation.</p>
+<p>In practice, the cheapest and most effective way to read all five tells is to generate a comparison grid: rows of checkpoints, columns of diverse prompts, a <code>no_lora</code> baseline row at the top. Quantitative metrics for each tell — CLIP-score variance, color drift indices, output entropy — are a natural upgrade path for a more rigorous follow-up, but the grid is sufficient for the framework itself.</p>
+</section>
+
+<section id="s-4">
+<h2>4. Generalization as the Quality Criterion</h2>
+<p>This section states the position the article is putting in the sand. It does not depend on any specific methodology; it is a claim about what <em>well-trained</em> should mean.</p>
+
+<h3>4.1 The position</h3>
+<p>A LoRA, and arguably a foundational model, is only well-trained if it preserves generalization within the concept it was fine-tuned on. Overfitting that produces a rigid memorization device is at least partially a failure mode regardless of how visually accurate individual generations look. A LoRA is not well trained if it only reproduce training data faithfully but cannot generalize across pose, framing, lighting, or composition within its target concept.</p>
+<p>The foundational-model extension matters because we already see this failure pattern in some open-weights base models. In Qwen-Image the authors observed a biased when generating a consistent anime girl character — a single low description prompt with variant seed produced the same character with slight changes across multiple generations. <strong>By the criterion stated above, that bias is a failure mode in the same sense the five tells describe.</strong> It is not plausibly attributable to a lack of inherent generalization at foundation-model scale; the underlying pretraining dataset is far too large for that to be the bottleneck. Our reading is that this kind of bias is more often <em>introduced downstream</em> — during the supervised fine-tuning passes intended to improve overall model performance — and then surfaces as a sudden style attractor in an otherwise well-balanced model. Alternatively, this bias may exist prior to supervised fine-tuning; it's possible that the concepts that the model has become more overfit to, such as this particular anime girl characterization, were influenced by lower noise dominant areas of the dataset that converged more quickly than their high noise counterparts within the same contextual range. Both readings are hypotheses our chained-vs-monotonic program is set up to probe in future work.</p>
+
+<p><strong>Scope of this article.</strong> The paired runs we report were conducted on Qwen-Image, and our quantitative discussion is bounded to that base model. Informal practitioner observation across the other modern base models the authors have trained against — including Flux and the SDXL successor generation — suggests that qualitatively similar attractor patterns surface on each: every base model we have worked with has its own style-specific bias-failure subsets, where downstream LoRA conditioning is dominated by the base prior on particular prompt shapes. The specific <em>content</em> of those attractors varies between models (Qwen's anime-girl bias is not Flux Klein's bias, which is not SDXL's), but the structural pattern — prompt-shape combinations that activate latent SFT-introduced style commitments — appears general across the model families we have worked with.</p>
+
+<figure class="wide-fig">
+  <div class="label">Figure 1 — Base Qwen-Image, no LoRA: seed-variance baseline</div>
+  <img src="figures/fig1-no-lora-seed-variance.jpg" alt="Base Qwen-Image no-LoRA seed-variance baseline">
+  <figcaption>
+    Eight prompts (4 anime, 4 linnea) rendered through base Qwen-Image with no LoRA applied, 4 seeds each. The <code>p1_anime_girl</code> row at top is the empirical handle on the foundational-bias hypothesis introduced above: <strong>four hyper-consistent silver-haired anime girls with round glasses</strong> across four different seeds, on a prompt that asked only for "close-up portrait of a young woman with short messy silver hair and round glasses, anime style." This is a base-model-level Tell #2 signature on a particular prompt-shape combination — the bias is sitting in the foundation, before any LoRA is applied, and it surfaces as near-identical outputs across seeds where seed variation should produce different characters. The other anime prompts (denim-jacket scene, comic page, risograph cat) produce visibly varied outputs across seeds; the bias is prompt-specific, not universal. The linnea-prompt rows below generate varied illustrated characters because the trained-character token has no learned binding in the base model; these rows are the no-LoRA control for the linnea seed-variance test reported in §6.3.
+  </figcaption>
+</figure>
+
+<h3>4.2 Why memorization is not learning</h3>
+<p>A LoRA that perfectly reproduces its training set has not learned the concept. It has learned a narrow function from specific prompt tokens to specific output regions of latent space. Learning a concept means inferring a generative function that interpolates across the training distribution and extrapolates within the concept manifold — that produces images you did not show the model that nonetheless belong to the same concept.</p>
+<p>Memorization fails this test. There is no concept abstracted; there are only instances stored. A LoRA that can only reproduce training images is structurally equivalent to a content-addressable image database — and the database is cheaper, faster, and easier to inspect.</p>
+<p>This distinction is the original motivation for the prior-preservation loss in DreamBooth (Ruiz et al., 2022) [8]. The DreamBooth authors recognized that fine-tuning a generative model on a small subject dataset would, by default, collapse the model's generative capacity into the subject — and added an auxiliary loss to penalize that collapse. The position we are stating is the same insight, generalized: every small-dataset LoRA or fine-tune faces this risk, and the choice to ignore it produces models that look impressive on training prompts and fail on everything else.</p>
+
+<h3>4.3 Why "looks like the training data" is not the win condition</h3>
+<p>The intuitive appeal of fidelity-first training is direct: the training images are the only ground truth the LoRA has. Reproducing them appears to demonstrate that the model has learned. But this confuses the easy half of training (memorizing what you have seen) with the hard half (producing what you have not).</p>
+<p>The hard half is the entire reason fine-tuning exists. If we wanted only the training images, we could publish the training images. The fine-tune's value is in everything <em>between</em> and <em>beyond</em> the training points — the interpolation surface across pose, lighting, framing, scene; the extrapolation into compositions the dataset did not show.</p>
+<p>A LoRA that fails the five tells has failed at the hard half. Its outputs may be visually accurate on training-adjacent prompts, but they are accurate by lookup, not by learning. We assert this is a definitional, not aesthetic, failure: such a model has not been trained to a useful endpoint. It has been trained past it.</p>
+
+<h3>4.4 Anchor in the published literature</h3>
+<p>This is not a novel position in spirit. Infusion's <em>concept-agnostic overfitting</em> (Zeng et al., 2024) [5] and Heng &amp; Soh's <em>open-world forgetting</em> (2024) [4] both measure variants of exactly the failure we are naming. T-LoRA (Soboleva et al., AAAI 2026) [6] frames the tradeoff explicitly as one between identity fidelity and prompt-conditioned diversity. The contribution we are making is not the insight itself but the explicit, named, framework-level statement of it — combined with the five-tell diagnostic that operationalizes the criterion in a form a practitioner can read off a grid.</p>
+<p>The field has, in effect, been arriving at this position one paper at a time without naming it. What this article adds is the consolidated statement: that <em>generalization within the concept</em> is the criterion these various failure-mode papers are collectively about, and that adopting it explicitly should change what practitioners ship as "finished" LoRAs.</p>
+</section>
+
+<section id="s-5">
+<h2>5. Chained Training: A Methodology</h2>
+<p>This section describes the chained training schedule we use in our own work, the mechanism we believe accounts for its behavior, and the practitioner lineage it comes from. The paired-run result we observe under this methodology is reported in §6.</p>
+
+<h3>5.1 The recipe</h3>
+<p>Core hyperparameters at a glance; full configuration in Appendix A.</p>
+<table style="font-family:Inter,system-ui,sans-serif; font-size:13.5px; border-collapse:collapse; margin:14px 0 24px; width:100%;">
+  <tr style="border-bottom:1px solid var(--rule);"><th style="text-align:left; padding:6px 12px 6px 0; width:30%;">Setting</th><th style="text-align:left; padding:6px 12px;">Value</th></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Base model</td><td style="padding:5px 12px;">Qwen-Image (with dual text encoder, T5)</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">LoRA rank / alpha</td><td style="padding:5px 12px;">42 / 42</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Learning rate</td><td style="padding:5px 12px;">5e-5, AdamW8bit, EMA decay 0.99</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Noise scheduler</td><td style="padding:5px 12px;">flowmatch</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Precision</td><td style="padding:5px 12px;">bf16 with qfloat8 quantization (model + text encoder)</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Batch size</td><td style="padding:5px 12px;">1 (gradient checkpointing, no accumulation)</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Resolution buckets</td><td style="padding:5px 12px;">[512, 768, 1024]</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Caption dropout</td><td style="padding:5px 12px;"><strong>0.35</strong> (anime, 244 imgs) / <strong>0.25</strong> (linnea, 27 imgs) — only intentional variation between the two pairs</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Sampling at inference</td><td style="padding:5px 12px;">45 steps, shift=7</td></tr>
+  <tr style="border-bottom:1px solid var(--figrule);"><td style="padding:5px 12px 5px 0;">Trainer</td><td style="padding:5px 12px;">ai-toolkit by Ostris (chained mechanism via external watchdog)</td></tr>
+  <tr><td style="padding:5px 12px 5px 0;">Hardware</td><td style="padding:5px 12px;">NVIDIA RTX 6000 Ada (A6000, 48 GB VRAM)</td></tr>
+</table>
+<p>We apply this methodology to two paired runs at different scales, each training a distinct concept:</p>
+<ul>
+  <li><strong>Illustration</strong> — a 244-image dataset of mixed generative and hand-drawn imagery spanning ink, anime, digital, and print traditions. Trained as a style LoRA; published as Illustration 1.0.</li>
+  <li><strong>Linnea</strong> — a 27-image dataset of a novel hand-drawn character. Trained as a character LoRA at smaller scale to probe the methodology under tighter constraints.</li>
+</ul>
+<p>Both share the hyperparameters above and use the same chained-schedule shape; they differ in dataset content, total step budget, and the per-phase step counts shown below.</p>
+
+<p>A chained training run rotates through dataset subsets and then reintroduces the full combined dataset for a final consolidation phase. In our illustration training:</p>
+<ul>
+  <li>Phase 1: train on subset 1 (28 images) from step 0 to step 9,000.</li>
+  <li>Phase 2: switch to subset 2 (54 images), continue from step 9,000 to step 29,000.</li>
+  <li>Phase 3: switch to subset 3 (58 images), continue to step 39,000.</li>
+  <li>Phase 4: switch to subset 4 (110 images), continue to step 45,750.</li>
+  <li>Phase 5: reintroduce the combined dataset (244 images), continue to step 59,000.</li>
+</ul>
+<p>The four subsets sum to 250 images; the combined dataset is 244. Six images were removed during final curation before the combined dataset was assembled — quality-control cleanups, not intentional ordering. A minor confound on the cleanest data-ordering reading of the experiment, but not load-bearing.</p>
+<p>Total training is comparable to a monotonic run on the combined dataset. The trainer saves checkpoints every 250 steps continuously across phases, so the dataset transitions can be inspected at the saved checkpoints around each boundary.</p>
+
+<h3>5.2 The mechanism — intentional forgetting as regularization</h3>
+<p>The intuition is straightforward. Each subset phase pulls the LoRA into a narrow region of parameter space committed to that subset's image distribution. Switching subsets forces a partial relearning that necessarily undoes some of the previous commitment. This is mechanistically reminiscent of catastrophic forgetting. We are not in a position to claim it is the same phenomenon formally, it does appear to behave similarly.</p>
+<p>The full dataset reintroduction phase is a consolidation step. At this stage the LoRA must fit <em>all</em> of the subsets simultaneously. The only way to do that without exploding parameter norms is to find a region of parameter space that averages over the subset-specific commitments; a broader basin in the loss landscape, in the language of optimization theory.</p>
+<p>This kind of mechanism has a published analog. Zhou et al. (ICLR 2022) [9] formalize the <em>Forget-and-Relearn Hypothesis</em>: intentional intermediate forgetting in connectionist networks acts as a regularizer that improves final generalization. Their experimental setup reinitializes <em>weights</em> between learning phases where we rotate <em>data</em>; the parameter-dynamics equivalence between the two is an open question we do not resolve here.</p>
+<p>We have one direct probe of the consolidation phase: extending the linnea comparison grid through Phase 4 at dense checkpoint intervals (steps 27,250 → 35,750). Across that window, the chained model's output quality holds steadily — the consolidation phase neither sharpens convergence into a visibly different state nor degrades the model into combined-dataset overfitting. This rules out the failure mode where consolidation erases the methodology's earlier work, but it does not distinguish between two readings of the mechanism: a <em>strong</em> reading, in which consolidation actively averages the subset-specific commitments into a broader-basin solution, and a <em>weaker</em> reading, in which the chained model's intermediate-state advantage was largely set before Phase 4 began and consolidation merely preserves it. Distinguishing between these readings requires an experimental design our paired runs were not set up to deliver — for example, a matched-budget comparison of Phase 3-endpoint checkpoints against Phase 4-endpoint checkpoints. We flag this as an open question.</p>
+
+<h3>5.3 Distinction from prior published art</h3>
+<p>The closest published prior art:</p>
+<ul>
+  <li><strong>Forget-and-Relearn</strong> (Zhou et al., ICLR 2022) [9] — forgetting via weight reinitialization which functions under similar mechanisms.</li>
+  <li><strong>Curriculum learning</strong> (Bengio et al., 2009) [11] — orders examples by difficulty. The chained schedule orders by <em>content domain</em>, not by difficulty, which is a different ordering principle.</li>
+  <li><strong>Rehearsal / replay buffers</strong> (iCaRL, Rebuffi et al., 2017) [12] — replay past examples during new task training. The chained schedule does this as the final reintroduction phase.</li>
+</ul>
+<p>We are not aware of a published formal analysis of the specific recipe — sequential dataset subsets with final combined reintroduction — applied to LoRA fine-tuning. The methodology lives in practitioner space rather than academic literature.</p>
+
+<h3>5.4 The regime we apply it to — and the limits we do not claim past</h3>
+<p>We apply this methodology in our own work on:</p>
+<ul>
+  <li>Small datasets (under 300 images),</li>
+  <li>Narrow concepts (single character or single style family),</li>
+  <li>Content domains where the base model's prior is misaligned with the target and behaves in an overfit manner — hand-drawn illustration in particular.</li>
+</ul>
+<p>The recipe described above reflects how we ran <em>this</em> training; it is not a fixed prescription. Smaller datasets train faster (the linnea character LoRA at 27 images completed in roughly a day rather than three), the chains can be shorter or longer, the per-phase step budgets can shift, and higher learning rates on shorter chains are an obvious thing to try. Whether four images in a four-phase chain produces a useful flexibility profile, or whether ten images in a two-phase chain does, are the kinds of variants we have not tested but think worth running.</p>
+
+<h3>5.5 What we observe about our chained model</h3>
+<p>The chained Illustration 1.0 LoRA, in our reading of its comparison grid, exhibits flexibility consistent with the five-tell diagnostic. Output variance across diverse prompts tracks prompt variance (Tell #2 mitigated). The <code>no_lora</code> baseline rows show that the LoRA's effect on off-distribution prompts is contained rather than catastrophic (Tell #1 mitigated). Adversarial stress prompts do not pull the trained style into unrelated contexts uncontrollably (Tell #4 mitigated).</p>
+<p>The chained Linnea character LoRA, observed at the publication-grade checkpoint of step 35,000, exhibits flexibility consistent with the same diagnostic at a tenth of the dataset scale. Across the twelve diverse prompt columns of the v3 arc — portrait, full-body, scene, expression, and adversarial — the trained character renders as twelve distinct compositions rather than twelve variations on a fixed template (Tell #2 mitigated). The <code>no_lora</code> baseline row renders unrelated prompts at base-model quality, and the chained LoRA does not degrade those prompts at endpoint strength (Tell #1 mitigated). The adversarial photographic-kitchen column renders cleanly without the trained character leaking into the architectural interior (Tell #4 mitigated).</p>
+<p>The parallel straight-baseline run we trained for comparison — described in §6 — also exhibits flexibility consistent with the five-tell diagnostic at a broadly similar level. Both runs produce competent generalizing models at the dataset scales we tested (244 images for the style LoRA, 27 images for the character LoRA). The differences we observe between the two runs are subtle rather than dramatic; we report them in §6 with appropriate epistemic care.</p>
+
+<h3>5.6 Prior practitioner lineage — this is not a new technique</h3>
+<p>The chained methodology is not new. It has roots in early Stable Diffusion 1.5-era practitioner trainers, most prominently TheLastBen's <code>fast-DreamBooth</code> Colab notebook (released within <code>github.com/TheLastBen/fast-stable-diffusion</code>, 2022) — colloquially known in the community as Dreambooth Colab. In that workflow, staged dataset handling was <em>exposed directly in the UI</em>: practitioners could swap datasets in and out between training segments as a first-class operation, and many did. What was rare was <em>naming</em> the practice as a methodology with research implications attached to it. Most users treated dataset swapping as a workflow convenience — switch in a refined subset for a few thousand steps, switch back, see what happened — rather than as the operationalization of an intentional-forgetting hypothesis.</p>
+<p>The technique did not propagate forward as the field moved to SDXL, Flux, and beyond. Modern trainers (kohya-ss, ai-toolkit, OneTrainer, and the wider ecosystem) offer a much wider hyperparameter surface and far more configurability — but they do not expose mid-training dataset swapping as a first-class operation. Practitioners who want chained training in 2026 must reconstruct it manually, typically with external watchdog scripts that edit the trainer's config file at predetermined step counts. Our own runs in this article use exactly that approach. Chained training is not opposed by modern trainers — it is merely absent unless someone explicitly puts it back in.</p>
+<p>The authors began LoRA training on Stable Diffusion 1.5 in 2022, where TheLastBen workflows were the entry point. Since then, chained or staged schedules have been applied whenever the trainer allowed it, across the majority of subsequently-released open foundation models plus several closed-source ones, spanning both character and style LoRAs at dataset scales from a few dozen to a few hundred images. Across that three-plus years of professional practitioner experience, qualitatively similar flexibility advantages have been observed.</p>
+<p>The paired comparison in this article is the <em>first formal A/B run</em> the authors have set up with matched hyperparameters and identical sampling. The methodology is supported by three-plus years of anecdotal practitioner observation across concepts, models, and architectures. That is informal evidence, not benchmark evidence, but it is the substrate that motivated us to set up the paired run in the first place — and the substrate against which the results in §6 should be weighed.</p>
+</section>
+
+<section id="s-6">
+<h2>6. Field Observations</h2>
+
+<h3>6.1 Setup</h3>
+<p>We describe observations from two paired training runs and one grid review.</p>
+<ul>
+  <li><strong>Illustration 1.0 Qwen-Image LoRA</strong> (244 images, 5-phase chained schedule, 59,000 steps total): published as <code>alvdansen/illustration-1.0-qwen-image</code>.</li>
+  <li><strong>Illustration 1.0 baseline twin</strong> (same dataset, same hyperparameters, monotonic full-dataset training from step 0, 59,000 steps): published as <code>alvdansen/illustration-1.0-qwen-image-baseline</code>.</li>
+  <li><strong>Linnea character LoRA</strong> (27 images, 4-phase chained schedule, 35,750 steps total).</li>
+  <li><strong>Linnea character baseline twin</strong> (same dataset, same hyperparameters, monotonic full-dataset training from step 0, 36,000 steps).</li>
+</ul>
+<p><strong>Datasets.</strong> The anime style dataset is a assembled from a proprietary set of 244 curated illustrated images spanning the style range described in the published model card — clean cel-shading and 90s anime, European bande dessinée and graphic novel inks, lofi-style wide compositions, storybook watercolor, indie risograph print, retro gouache, atmospheric sci-fi gouache, and other illustrated traditions.</p>
+<p>The linnea character dataset is 27 illustrated reference images previously published in past trainings of a single original character (mint-green hair, a recurring stylistic motif in Alvdansen's character work), spanning portrait, mid-shot, and full-body framings with varied poses, expressions, and clothing. We reproduce the full dataset below as a transparency figure.</p>
+
+<figure class="wide-fig">
+  <div class="label">Figure 0 — Linnea training dataset (full set, 27 imgs)</div>
+  <img src="figures/fig0-linnea-dataset.jpg" alt="Linnea training dataset preview">
+  <figcaption>
+    The complete linnea character training dataset — 27 illustrated reference images organized into three disjoint subsets of 9 each. Row 1 is Subset 1 (Phase 1, steps 0–9k); Row 2 is Subset 2 (Phase 2, steps 9k–18k); Row 3 is Subset 3 (Phase 3, steps 18k–27k). The combined dataset (used in Phase 4 reintroduction and throughout the straight-baseline run) is the exact union of the three subsets — unlike the anime case, the linnea pair is a clean data-ordering experiment with no overlap or curatorial drop.
+  </figcaption>
+</figure>
+
+<p>All grids were generated with identical sampling parameters: seed 42, 45 inference steps, CFG nominally 3.5 (note: Qwen-Image ignores classifier-free guidance scaling, so the CFG setting has no effect on this base model). Rows are checkpoints (a <code>no_lora</code> baseline at top plus eleven progression checkpoints sampled across the run, phase-aware and weighted toward Phase 4 for the linnea v3 arc). Columns are 12 diverse prompts curated to span the character-flexibility range (full set in the <strong>Prompt Glossary</strong>, Appendix D). The publication-grade linnea grid ends at step 35,000, selected from a dense consolidation-phase probe as the strongest defensible checkpoint. Each cell was rendered at 1024×1024 square; for the anime style runs we additionally rendered 768×1024 portrait and 1024×768 landscape variants.</p>
+
+<h3>6.2 What the chained model can do — the flexibility claim</h3>
+<p>This is the positive claim of the article's empirical section. We describe what we observe in the chained Illustration 1.0 LoRA across the five tells.</p>
+<p><strong>Tell #1 — Base capability degradation.</strong> The <code>no_lora</code> baseline row of the comparison grid renders prompts that do not invoke the trained style (a photographic stress prompt, for instance) at a quality and content consistent with the unmodified base model. When the chained LoRA is applied at its final checkpoint, those same <code>no_lora</code>-style prompts still render recognizably — the LoRA's effect is contained to prompts where its style cues are invoked, rather than imposing itself globally.</p>
+<p><strong>Tell #2 — Concept narrowing.</strong> Across the twelve diverse prompt columns in the linnea v3 arc, the chained LoRA produces twelve visibly distinct outputs at the late progression checkpoints. Output variance tracks prompt variance. The seed-variance test (unpacked in §6.3 with Figure 2 as the canonical instance) is the sharper version of this diagnostic and provides the cleanest A/B evidence in the paper.</p>
+<p><strong>Tell #3 — Caption rigidity.</strong> Paraphrase testing through the linnea v3 illustrated-suffix grid shows that the trained style holds across the suffix-on / suffix-off variants. The style fires from prompt content alone at the publication-grade checkpoint; it does not require the explicit style cue to engage.</p>
+<p><strong>Tell #4 — Entanglement leak.</strong> The p7_adversarial column (DSLR kitchen) renders without the trained character dominating at late chained checkpoints. The LoRA's concept is selectively activated by the prompt rather than imposed on every generation.</p>
+<p><strong>Tell #5 — Visual signature reproduction.</strong> Across the grid, we do not observe a recurring training-set artifact pattern that appears regardless of prompt content. Lighting, composition, and palette respond to the prompt's content cues rather than reproducing fixed signatures.</p>
+<p>Together, these observations support our reading that the chained Illustration 1.0 LoRA generalizes within its trained range rather than memorizing into it. We frame this as the observation that anchors the article's quality-criterion argument empirically.</p>
+
+<h3>6.3 What the parallel straight-baseline run shows</h3>
+<p>We trained the straight-baseline run for comparison: identical dataset, identical hyperparameters, identical hardware, and a monotonic full-dataset training from step zero. Our reading of the paired comparison is more measured than we initially expected, and we report it that way:</p>
+<p><strong>Both runs produced competent LoRAs that pass the five-tell diagnostic without obvious failure on either side. The differences we observe are subtle. The chained run shows specific hints of flexibility advantages on stress-test diagnostics — seed-variance pose flexibility and prompt-length robustness — but the gap is not large enough to claim a methodological advantage from this experiment alone.</strong></p>
+<p>While we do not claim universal superiority of chained over monotonic training or that the experiment proves the methodology, we can observe that on these dataset scales (244 images, 27 images) on this base model (Qwen-Image), with this hyperparameter recipe, both training schedules produce competent results, and the chained schedule shows subtle hints worth following up on at scales more likely to surface a real difference.</p>
+
+<h4>Specific observation — seed-variance: the cleanest Tell #2 finding in our data.</h4>
+<p>Following a suggestion from the broader practitioner community (notably Ostris, author of the ai-toolkit trainer we used), we ran a seed-variance test: the same four character-flexibility prompts rendered at the publication-grade checkpoint (step 35,000) of each linnea LoRA with four different seeds (42, 100, 777, 2024). The intent is to probe Tell #2 (concept narrowing) from a different angle than the progression grid does — varying random seed instead of varying prompt — so that mode collapse, if present, shows up as low output variance across the four seeds.</p>
+<p>The result is the cleanest A/B separation we observe between the two runs.</p>
+<p>On the <strong>"side profile of linnea looking out a window"</strong> prompt — a pose that appears in the training set, and that both LoRAs cling tightly to in the progression grids — the seed-variance test separates the two runs unambiguously. The chained LoRA produces four pose-distinct outputs across the seeds, varying angle, framing, and gaze while preserving the side-profile reading. The straight-baseline LoRA collapses to four near-identical outputs in essentially the same pose, drawn directly from a training-set image — a 2×2 of one shot. None of the other three character-flexibility prompts in the seed-variance test exhibits this pattern on either run: this is a prompt-specific collapse, surfaced only by the seed-variance diagnostic, and it is asymmetric between the two methodologies.</p>
+<p>This is a textbook Tell #2 signature in the straight run that the chained run avoids on the same prompt with the same training data and the same total step count. Read at face value: at the publication endpoint, when both runs cling closely to a training-set pose, the chained schedule retains enough flexibility to vary the pose across seeds while the straight schedule does not. The seed-variance test is the diagnostic specifically designed to surface this distinction, and it surfaces cleanly here. We treat this finding as the strongest single piece of A/B evidence the paired comparison produces — not because it shows that chained training is generally better, but because it shows the methodology choice produces a concrete, measurable difference in flexibility at the regime where both runs would otherwise be called "competently trained."</p>
+<p>Source file: <code>seed-variance-output\_assembled\linnea_seed_variance.png</code> (the linnea half of the regenerated seed-variance composite at step 35,000).</p>
+
+<figure class="wide-fig">
+  <div class="label">Figure 2 — Side-profile prompt, three-way comparison (Tell #2 canonical instance)</div>
+  <img src="figures/fig2-side-profile-3way.jpg" alt="Side-profile prompt three-way comparison">
+  <figcaption>
+    Side-profile prompt rendered through three runs at four matched seeds: chained LoRA at step 35,000 (top), straight-baseline LoRA at step 35,000 (middle), base Qwen-Image with no LoRA (bottom). The chained run produces four pose-distinct outputs varying angle, framing, and gaze. The straight-baseline run collapses to four near-identical outputs in essentially the same pose, drawn directly from a training-set image — a 2×2 of one shot. The no-LoRA row shows four entirely different generic women in side-profile views: the base model varies freely on this prompt, which means the straight-baseline collapse is <strong>LoRA-induced</strong>, not inherited from a base-model attractor. This is the canonical Tell #2 (concept narrowing) instance in our data and the cleanest A/B distinction the paired comparison produces.
+  </figcaption>
+</figure>
+
+<h4>Specific observation — prompt-length stress test (Ostris-suggested follow-up).</h4>
+<p>Following a further suggestion from Ostris, we ran a four-grid prompt-length stress test pairing each LoRA against two prompt regimes — minimal 2–3 word prompts and paragraph-length context-heavy prompts. Ten prompts per regime per model. Full prompt sets are in Appendix D.</p>
+<p>For the <strong>anime style LoRA</strong>:</p>
+<ul>
+  <li>At paragraph-length prompts, both runs perform comparably. Detail responsiveness, composition, and palette adherence are visually similar across the ten long prompts.</li>
+  <li>At 2–3 word prompts, however, the chained run holds together visibly better. The straight-baseline run begins introducing <em>crude design elements</em> — extraneous visual components in the composition that are not implied by the brief prompt and that do not appear in the chained outputs at the same prompts. This is consistent with a milder Tell #5 signature surfacing specifically under minimum-input conditions where the LoRA is forced to fill in from training-set priors and the straight run's priors are more rigidly bound to specific training-set images.</li>
+</ul>
+
+<figure class="wide-fig">
+  <div class="label">Figure 3 — Prompt-length stress test, anime style</div>
+  <div class="pair">
+    <div>
+      <img src="figures/fig3a-anime-short.jpg" alt="anime short prompts">
+      <div class="sub-caption">Anime · short prompts (2–3 words)</div>
+    </div>
+    <div>
+      <img src="figures/fig3b-anime-long.jpg" alt="anime long prompts">
+      <div class="sub-caption">Anime · long prompts (paragraph)</div>
+    </div>
+  </div>
+  <figcaption>
+    Anime style LoRA, prompt-length stress test. The short-prompt grid (left) shows the chained-vs-straight separation most clearly: the straight run introduces crude design elements that the chained run does not under matched minimal prompts. Long prompts (right) read comparably between the two runs.
+  </figcaption>
+</figure>
+
+<p>For the <strong>linnea character LoRA</strong>:</p>
+<ul>
+  <li>At paragraph-length prompts, the chained run holds character consistency more reliably across the 10 scenes. The trained character renders as the same person in ten different long-prompt contexts at the chained's final checkpoint; the straight-baseline run shows pronounced unevenness across the same set — some poses come through very on-model for the training distribution, while others drift in character-defining features, with hair color drift the most visible signature of that unevenness.</li>
+  <li>At 2–3 word prompts, both runs stay visibly close to their training data — not absolutely overfit, but pulled noticeably toward training-set compositions, poses, and framings. Crucially, <em>each run shows different signs of that proximity</em>: the specific shape of the training-data attraction is not the same between chained and straight, which suggests the two methodologies do not collapse identically when given minimal prompt information. We flag this regime — short-prompt generation on a 27-image character LoRA — as one where both methodologies produce results clearly bound to the training distribution but bound through different routes. The chained-vs-straight distinction here is qualitative (the signature of the proximity differs) rather than ordinal (one is not cleanly better than the other on this stress test).</li>
+</ul>
+
+<figure class="wide-fig">
+  <div class="label">Figure 4 — Prompt-length stress test, linnea character</div>
+  <div class="pair">
+    <div>
+      <img src="figures/fig4a-linnea-short.jpg" alt="linnea short prompts">
+      <div class="sub-caption">Linnea · short prompts (2–3 words)</div>
+    </div>
+    <div>
+      <img src="figures/fig4b-linnea-long.jpg" alt="linnea long prompts">
+      <div class="sub-caption">Linnea · long prompts (paragraph)</div>
+    </div>
+  </div>
+  <figcaption>
+    Linnea character LoRA, prompt-length stress test at step 35,000. Long prompts (right): chained holds character identity more consistently across the 10 long-prompt scenes; straight shows more drift in identity features. Short prompts (left): both runs stay close to training distribution, through visibly different routes.
+  </figcaption>
+</figure>
+
+<p>The one regime where a clean ordinal comparison between the methodologies is least available is short-prompt generation on the small-dataset character LoRA: both runs hew closely to their training distributions there, through visibly different routes. We treat this as a useful boundary — it marks the regime in which the methodology choice produces <em>differently-shaped</em> near-overfit results rather than a clear win for either side, which is itself a constraint on what the methodology can be claimed to do.</p>
+
+<h4>Specific observation — base-model realism prior on portrait prompts (linnea, late checkpoints).</h4>
+<p>One prompt column in the linnea grid produces a different kind of failure from the others: the closeup portrait prompt (<code>p2_closeup</code>, "closeup portrait of linnea, soft warm light"). The <code>no_lora</code> baseline row of this column is fully photorealistic — a young woman, auburn-hair photo, soft natural light — which surfaces the underlying attractor: the combination of "closeup portrait" with "soft warm light" is densely associated with photographic editorial imagery in Qwen-Image's prior. Reading the column across progression checkpoints, both runs are pulled toward that attractor for most of training. At late checkpoints the chained run partially overrides — reaching an illustrated-style rendering with the trained mint-green hair color visible at step 35,000 — while the straight-baseline run stays closer to photorealism with brown/auburn hair, never fully crossing back to the trained style. This column therefore captures two observations at once: a base-model realism attractor on a specific prompt shape, and a chained-run advantage in eventually overriding that attractor where the straight-baseline run does not.</p>
+<p>This is the empirical handle on the foundational-model bias hypothesis we introduced in §4.1. Realism-coded prompt elements (subject framing language, lighting language, lens language) can stack into a sudden style attractor that overrides downstream fine-tuning — a <em>downstream-introduced</em> bias in the §4.1 sense, surfaced here as a concrete observable. Whether this attractor pattern is general to Qwen-Image or specific to the portrait + warm-light combination is an open question; what we can claim is that, at endpoint LoRA strength on a 27-image character dataset, this particular prompt shape is the one we observe breaking through.</p>
+
+<figure class="wide-fig">
+  <div class="label">Figure 5 — p2_closeup column across checkpoints (portrait realism attractor + late-checkpoint override)</div>
+  <img src="figures/fig5-p2-closeup-column.jpg" alt="p2_closeup column chained vs straight">
+  <figcaption>
+    The p2_closeup column extracted from the v3 arc grids — 12 checkpoint rows (no_lora baseline at top, step 35,000 at bottom), chained on the left, straight-baseline on the right. The base-model realism attractor surfaces in the no_lora row and persists across the early/middle checkpoints of both runs. At late checkpoints the chained run reaches an illustrated rendering with the trained mint-green hair color visible; the straight-baseline run stays in the realism basin with brown/auburn hair, never fully crossing back. The column captures both the foundational-bias hypothesis empirically (base prior pulls outputs photorealistic on this prompt shape) and the chained-run advantage on this particular feature.
+  </figcaption>
+</figure>
+
+<h4>Broader observation — style-LoRA comparison.</h4>
+<p>Across the anime-style comparison grid, the two runs are also broadly competent and visually similar. We do not observe dramatic divergence in output variance or recurring signatures between the two; both runs respond to prompts with appropriate style variation across the full diagnostic prompt set. We report this honestly: the style LoRA comparison at 244 images does not, by itself, distinguish the two methodologies in a visually obvious way.</p>
+
+<figure class="wide-fig">
+  <div class="label">Figure 6 — Anime style comparison (244-image dataset)</div>
+  <div class="pair">
+    <div>
+      <img src="figures/fig6a-anime-chained.jpg" alt="anime chained 1024">
+      <div class="sub-caption">Anime chained · 1024×1024</div>
+    </div>
+    <div>
+      <img src="figures/fig6b-anime-straight.jpg" alt="anime straight 1024">
+      <div class="sub-caption">Anime straight · 1024×1024</div>
+    </div>
+  </div>
+  <figcaption>
+    Anime style LoRA, full progression grid. At the 244-image scale, the two methodologies converge on broadly comparable style competence. The differentiating evidence in the paired comparison comes from stress tests (Figures 2, 3, and 4 — seed-variance, anime prompt-length, and linnea prompt-length) rather than from the main progression grids at this dataset size.
+  </figcaption>
+</figure>
+
+<p>Read across all of the specific observations above — seed-variance side-profile pose flexibility, prompt-length stress responses in both runs, the base-model portrait-realism attractor that both runs inherit, and the broad style-LoRA comparison — a pattern emerges: <strong>the chained run is more even in its competence across the stress tests we have run, while the straight-baseline run shows pronounced unevenness on specific diagnostic prompts — seed-variance pose collapse on the side-profile prompt, crude short-prompt design elements in the anime LoRA, identity drift in long-prompt linnea generation — that the chained run does not exhibit on the same grids</strong>. This evenness-versus-pronouncedness pattern is consistent with what the chained methodology is mechanistically designed to produce: parameter commitments averaged across dataset subsets rather than over-committed to any single subset. We flag this as an observation worth pursuing in future tests rather than as a definitive characterization of either methodology.</p>
+
+<p>The character-feature convergence finding from the linnea grid warrants a particular note. It is not the most visually striking difference in the grids — overall image quality is comparable between the runs — but it is the most diagnostically clean: it is binary (the color either converges or it does not), it is specific to a trained feature (so it cannot be attributed to base-model variation), and it shows up consistently across multiple progression checkpoints. We flag it as the example of the kind of finding the five-tell framework is designed to surface, even when broader qualitative inspection would call the two models "roughly equivalent." The hint exists; it is not strong enough at this dataset scale to be the article's empirical anchor.</p>
+
+<p><strong>What the experiment validates.</strong> Reading the paired runs in aggregate, the firmest empirical conclusion that both methodologies produce flexible, generalizing LoRAs at these dataset sizes on this base model, and that the hyperparameter recipe we use (rank/alpha 42/42, learning rate 5e-5, AdamW8bit, EMA decay 0.99, caption dropout 0.25–0.35 depending on dataset size, bf16 with FP8 quantization, 45 inference steps with the exact ComfyUI sigma schedule; full configuration in Appendix A) is viable for Qwen-Image small-dataset LoRA training. The methodology question — whether chained schedules produce <em>meaningfully</em> better results than monotonic ones — is not answered by this experiment. The answer requires a test designed to stress the methodology, not validate the practitioner.</p>
+
+<h3>6.4 The no_lora baseline row, specifically</h3>
+<p>The single most informative row in any of these grids is the baseline — the same 12 prompts rendered through Qwen-Image with no LoRA applied, sitting at the top of every v3 arc composite. The baseline row reveals three things at once: what the base model already does on each prompt without any fine-tuning, how much each LoRA shifts that, and (crucially) whether the shift comes at the cost of base capability on prompts the LoRA was not supposed to touch. It is the operational form of Tell #1 and the most direct check on whether a LoRA has degraded the model it was built on.</p>
+<p>We recommend the <code>no_lora</code> row as a standard inclusion in any LoRA grid review. It costs one row of generation; it provides the single most expensive failure mode's diagnostic for free.</p>
+
+</section>
+
+<section id="s-7">
+<h2>7. Limitations and Future Work</h2>
+
+<h3>7.1 No quantitative head-to-head benchmark</h3>
+<p>The most obvious limitation. The paired runs were trained to be visually comparable, not to be benchmarked. Quantitative metrics for each of the five tells — CLIP-score variance across prompts as a Tell #2 metric, Color Drift Index (Heng &amp; Soh, 2024) as a Tell #1 metric, output entropy measures as a Tell #5 metric — represent a natural upgrade path. We have not done this work and we flag it as the most important near-term follow-up if this methodology is going to graduate from position paper to evaluation paper.</p>
+
+<h4>7.1.1 The dataset sizes we tested do not strongly differentiate the methodologies</h4>
+<p>Closely related, and worth stating explicitly: a finding of this experiment is that 244 images (style LoRA) and 27 images (character LoRA) are both <em>large enough</em> on Qwen-Image that monotonic training produces a competent result. The cases where chained training is most likely to be visibly necessary — and where we have strong anecdotal practitioner reason to expect a meaningful gap — are <em>smaller</em> and <em>more challenging</em> datasets: under 20 images, narrower concepts, harder style domains where the base prior fights the target hardest. The opposite direction is equally worth exploring: a dataset with thousands of points could test whether the chained schedule continues to show flexibility advantages at scale, or whether the benefit dissolves once the monotonic run has enough data to recover the same generalization on its own. Both ends of the dataset-size axis are open empirical questions; the natural follow-up experimental program targets these regimes directly. We treat that program as the actual evaluation work this position paper is intended to motivate.</p>
+
+<h3>7.2 Single practitioner, n=1 paired pair</h3>
+<p>The methodology generalizes from one author's experience training and publishing LoRAs since 2022. The paired comparison itself is n=1. Future work should include multi-practitioner studies and multi-seed paired runs to separate practitioner-specific effects from methodology-specific effects.</p>
+
+<h3>7.3 Dataset-subset Forget-and-Relearn is not theoretically analyzed</h3>
+<p>The closest published prior art (Zhou et al., 2022) reinitializes weights between learning phases. We rotate data. Whether the theoretical guarantees of Forget-and-Relearn transfer to the dataset-subset rotation case is unproven. A direct theoretical analysis of parameter dynamics under dataset-subset rotation is open work.</p>
+
+<h3>7.4 Animation physics extension is speculative</h3>
+<p>Part 3 of this series intends to extend the framework toward video-LoRA training for hand-drawn animation physics. This is the most speculative leg of the program. The community has not solved animation physics in video LoRAs at all — even monotonic training does not consistently produce coherent squash-and-stretch, follow-through, or hand-drawn motion blur.</p>
+<p>Our working hypothesis is that 2D animation physics — particularly squash-and-stretch and the broader family of exaggerated non-realistic motion — is impacted by the same misalignments that make hand-drawn illustration hard for diffusion models. The spectral-bias and VAE-compression arguments we laid out in §2.2 describe high-frequency <em>spatial</em> features fighting the denoising trajectory; 2D animation physics adds a <em>temporal</em> analog. Deformation patterns that depart from physical-realism priors (the way a body squashes on impact, stretches before springing, or trails secondary motion through follow-through) live in sharp frame-to-frame transitions that the video latent representation may strip the same way the image VAE strips fine line work. The video diffusion stack inherits both penalties at once: spatial high-frequency loss from the image VAE backbone, and temporal high-frequency loss from whatever temporal compression the video model adds on top. Whether the chained methodology helps here in the way we suspect it helps for spatial hand-drawn content — by preventing narrow commitment to specific motion templates through subset rotation — is genuinely unknown and we flag it as such. Part 3 is the experiment that opens this question rather than answers it.</p>
+
+<h3>7.5 Cross-model generality</h3>
+<p>Part 2 of this series will examine the same thesis under additional base model architectures. Whether the chained-vs-monotonic advantage we observe under Qwen-Image holds under different base model architectures is an open empirical question we are actively investigating.</p>
+</section>
+
+<section id="s-8">
+<h2>8. Related Work</h2>
+<p><strong>Continual learning ancestry.</strong> Catastrophic forgetting in connectionist networks (McCloskey &amp; Cohen, 1989 [18]; French, 1999 [19]) is the original framing of the phenomenon we operationalize as Tell #1. Rehearsal-and-replay (iCaRL, Rebuffi et al., 2017) [12] and episodic memory approaches (GEM, Lopez-Paz &amp; Ranzato, 2017) [13] are the closest continual-learning analogs to the dataset-subset reintroduction phase of the chained schedule. Zhou et al.'s Forget-and-Relearn Hypothesis (ICLR 2022) [9] is the article's direct theoretical anchor.</p>
+<p><strong>Diffusion fine-tuning.</strong> DreamBooth (Ruiz et al., 2022) [8] is the foundational small-dataset diffusion fine-tuning method and the source of the prior-preservation insight that anchors our generalization-as-quality position. Textual Inversion (Gal et al., 2022) [14] and Custom Diffusion (Kumari et al., 2023) [15] are adjacent. LoRA itself (Hu et al., 2021) [16] is the substrate of every method discussed in this article.</p>
+<p><strong>LoRA overfitting mitigations (2024–2026).</strong> T-LoRA (Soboleva et al., AAAI 2026) [6] explicitly addresses LoRA overfitting via timestep-aware training. AutoLoRA (Zhang et al., 2024) [7] addresses it via automated rank selection. Infusion (Zeng et al., ACM MM 2024) [5] introduces the concept-agnostic / concept-specific overfitting distinction that we adopt as the academic name for Tells #1 and #2. ConceptGuard (Guo &amp; Jin, CVPR 2025) [10] addresses concept entanglement. Open-World Forgetting (Heng &amp; Soh, 2024) [4] formalizes and measures Tell #1 with the Color Drift Index.</p>
+<p><strong>Curriculum and staged training.</strong> Bengio et al. (2009) [11] introduce curriculum learning, ordering examples by difficulty. The chained schedule we describe is a curriculum variant ordered by <em>content domain</em> rather than difficulty.</p>
+<p><strong>Practitioner lineage (informal but verifiable).</strong> TheLastBen's <code>fast-DreamBooth</code> Colab (<code>github.com/TheLastBen/fast-stable-diffusion</code>, 2022) is the most prominent SD 1.5-era trainer in which staged dataset handling was structurally inherent. Modern trainers (kohya-ss, ai-toolkit, OneTrainer) do not encode staged training structurally; community guidance on CivitAI from the 2022–2023 era often referenced staged approaches without naming them as such, and that lineage did not propagate forward into newer-base-model community guides to the same extent. We acknowledge this as practitioner history, not formally published prior art, and frame it as the verifiable lineage of the technique we surface rather than as academic precedent.</p>
+<p>This survey is not exhaustive. We focus on the works most directly informing the thesis and the five-tell framework. A more comprehensive related-work survey is appropriate for an eventual full evaluation paper that follows this position paper.</p>
+</section>
+
+<section id="s-9">
+<h2>9. Conclusion</h2>
+<p>We have argued four things, at four distinct epistemic levels.</p>
+<p><strong>1.</strong> Generalization within the trained concept is the right quality criterion for small-dataset LoRA fine-tuning. The five tells we outlined earlier are a diagnostic framework for identifying when a LoRA has overfit into memorization. We draw on established literature in concept-specific overfitting, open-world forgetting, and prior-preservation. We invite the LoRA training community to apply the five-tell framework when evaluating their own models, and to share counter-evidence where it does not hold.</p>
+<p><strong>2.</strong> The chained dataset methodology, applied under the hyperparameter recipe described in Appendix A (rank/alpha 42/42, learning rate 5e-5, AdamW8bit, EMA decay 0.99, caption dropout 0.25–0.35 dataset-size dependent, with FP8 quantization on Qwen-Image), produces a competent, generalizing LoRA at both the 244-image style scale and the 27-image character scale.</p>
+<p><strong>3.</strong> In the paired comparison we describe, both runs pass the five-tell diagnostic without obvious failure on either side. We do observe specific signals that the chained model has flexibility advantages over the straight-baseline run at this regime — most concretely, a clean Tell #2 (concept narrowing) distinction on the seed-variance side-profile prompt, where the straight LoRA collapses to a 2×2 of one training-set pose while the chained LoRA produces four pose-distinct outputs under the same prompt and seed budget. We also observe more consistent convergence on character-defining features in the v1 portrait grid (the trained hair color). Both findings are concrete and reproducible from the included composites; neither alone is dramatic enough to claim a general methodological advantage at this dataset scale. We treat them as hints, not proofs. The chained schedule is at least on par with the monotonic baseline across the diagnostic set, and shows specific, prompt-localized advantages where the diagnostic is designed to surface them; whether it is meaningfully better in general requires test conditions designed to stress the methodology rather than validate the recipe.</p>
+<p><strong>4.</strong> The natural next step is to test the chained methodology at dataset sizes and concept difficulties that are more likely to expose monotonic training's failure modes — datasets under 20 images, narrower concepts, harder style domains where the base model's prior fights the target most. Those are the conditions in which our anecdotal practitioner experience suggests the chained advantage is most visible; they are the conditions under which the methodology should be evaluated, not validated. We treat the experiments described here as the <em>baseline-quality check</em> that lets us proceed to the harder tests, rather than as the test of the methodology itself.</p>
+<p>This is Part 1 of a multi-model series. Part 2 will examine the same thesis under additional base model architectures and at scales more likely to differentiate the methodologies. Part 3 will extend the framework toward hand-drawn animation physics in video LoRAs. The five-tell framework and the generalization-as-quality position do not depend on the outcome of those follow-up tests; the chained-methodology question does, and we are honest about that.</p>
+</section>
+
+<section id="s-app">
+<h2>Appendices</h2>
+<p style="color:var(--muted); font-size:13px;">Appendices A–D summarize content whose full form lives in the markdown source. Appendix E (Figure & Composite Inventory) follows expanded with inline thumbnails.</p>
+<details>
+  <summary>Appendix A — Training Configuration (click to expand)</summary>
+  <p>Four runs documented: chained + straight-baseline pairs at two dataset scales (anime style 244 imgs, linnea character 27 imgs). Common hyperparameters across all four: rank/alpha 42/42, batch size 1, AdamW8bit, lr 5e-5, EMA decay 0.99, flowmatch noise scheduler, bf16 with qfloat8 quantization, resolution buckets [512, 768, 1024].</p>
+  <p><strong>Per-pair variation:</strong></p>
+  <table style="font-family:Inter,system-ui,sans-serif; font-size:13px; border-collapse:collapse; margin:8px 0;">
+    <tr style="border-bottom:1px solid var(--figrule);"><th style="text-align:left; padding:4px 12px 4px 0;">Setting</th><th style="text-align:left; padding:4px 12px;">Anime style (244)</th><th style="text-align:left; padding:4px 12px;">Linnea character (27)</th></tr>
+    <tr><td style="padding:4px 12px 4px 0;"><code>caption_dropout_rate</code></td><td style="padding:4px 12px;">0.35</td><td style="padding:4px 12px;">0.25</td></tr>
+    <tr><td style="padding:4px 12px 4px 0;">Total steps (chained)</td><td style="padding:4px 12px;">59,000 / 5 phases</td><td style="padding:4px 12px;">35,750 / 4 phases</td></tr>
+    <tr><td style="padding:4px 12px 4px 0;">Total steps (straight)</td><td style="padding:4px 12px;">59,000 monotonic</td><td style="padding:4px 12px;">36,000 monotonic</td></tr>
+    <tr><td style="padding:4px 12px 4px 0;">Wall-clock</td><td style="padding:4px 12px;">~70 hours</td><td style="padding:4px 12px;">~24 hours</td></tr>
+  </table>
+  <p>The caption-dropout difference is intentional: the smaller linnea dataset would lose proportionally too many gradient signals at 0.35 dropout. All other hyperparameters are identical across both pairs. Full YAML and dataset schedules in <code>signe-article-lora-position-paper.md</code> Appendix A.</p>
+</details>
+<details>
+  <summary>Appendix B — Grid Methodology (click to expand)</summary>
+  <p>Comparison grids use identical sampling parameters: seed 42, 45 inference steps, exact ComfyUI sigma schedule with shift=7, LoRA strength 1.0. Rows are checkpoints; columns are prompts. The publication-grade linnea v3 arc spans 12 phase-aware checkpoints (0, 4,500, 9,250, 13,500, 18,250, 22,500, 27,250, 28,750, 30,000, 31,750, 33,500, 35,000), weighted toward Phase 4 where the consolidation mechanism plays out. Full enumeration in <code>signe-article-lora-position-paper.md</code> Appendix B.</p>
+</details>
+<details>
+  <summary>Appendix C — How to Read the Five Tells in a Grid (click to expand)</summary>
+  <p>Tell #1: <code>no_lora</code> row vs. LoRA rows on prompts unrelated to the trained concept. Tell #2: prompt-diversity columns at a late checkpoint, or seed-variance test at a fixed prompt. Tell #3: paraphrase variant grid. Tell #4: adversarial column in unrelated context. Tell #5: inspect for recurring signatures across prompts that should not share them. The grid is the diagnostic.</p>
+</details>
+<details>
+  <summary>Appendix D — Prompt Glossary (click to expand)</summary>
+  <p>Full prompt sets for every grid referenced in §6 are listed in the markdown source (D.1–D.10). All generations used seed 42 unless otherwise noted; the seed-variance test rotates through 42 / 100 / 777 / 2024.</p>
+</details>
+</section>
+
+<section id="s-appe">
+<h2>Appendix E: Figure & Composite Inventory</h2>
+<p>Every assembled composite used to support the article, with source path and a short description. Inline figures from §6 are listed first in figure-number order; additional reference composites (full grids that the focused figures were extracted from, plus historical artifacts) follow.</p>
+
+<h3>Figures referenced inline</h3>
+
+<figure class="wide-fig">
+  <div class="label">Figure 0 — Linnea training dataset</div>
+  <img src="figures/fig0-linnea-dataset.jpg" alt="Linnea dataset preview">
+  <figcaption>The complete 27-image linnea training dataset, 3 rows × 9 columns (one row per chained subset). Transparency figure for §6.1.</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Figure 1 — Base Qwen-Image no-LoRA seed-variance baseline</div>
+  <img src="figures/fig1-no-lora-seed-variance.jpg" alt="Base no-LoRA seed-variance">
+  <figcaption>8 prompts (4 anime, 4 linnea) × 4 seeds, base model only. Tests the foundational-bias hypothesis in §4.1 — the anime-girl row at top shows hyper-consistent outputs across seeds (the bias in the prior), while other prompts produce varied outputs (bias is prompt-specific).</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Figure 2 — Side-profile three-way comparison (Tell #2 canonical)</div>
+  <img src="figures/fig2-side-profile-3way.jpg" alt="Side-profile 3-way">
+  <figcaption>Three rows × 4 seeds on the same side-profile prompt. Chained varies; straight-baseline collapses; base Qwen-Image (no LoRA) varies. Confirms the collapse is LoRA-induced, not inherited. Cleanest A/B distinction in the paper.</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Figure 3 — Anime prompt-length stress test</div>
+  <div class="pair">
+    <div><img src="figures/fig3a-anime-short.jpg" alt="anime short"><div class="sub-caption">anime_short</div></div>
+    <div><img src="figures/fig3b-anime-long.jpg" alt="anime long"><div class="sub-caption">anime_long</div></div>
+  </div>
+  <figcaption>Anime style LoRA, 10 short + 10 long prompts, chained vs straight. Short-prompt comparison surfaces straight-baseline's crude design elements absent in chained.</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Figure 4 — Linnea prompt-length stress test</div>
+  <div class="pair">
+    <div><img src="figures/fig4a-linnea-short.jpg" alt="linnea short"><div class="sub-caption">linnea_short</div></div>
+    <div><img src="figures/fig4b-linnea-long.jpg" alt="linnea long"><div class="sub-caption">linnea_long</div></div>
+  </div>
+  <figcaption>Linnea character LoRA at step 35,000, 10 short + 10 long prompts, chained vs straight. Long-prompt set shows straight-baseline unevenness — some poses on-model, others drift in character-defining features (hair color).</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Figure 5 — p2_closeup column across checkpoints</div>
+  <img src="figures/fig5-p2-closeup-column.jpg" alt="p2_closeup column">
+  <figcaption>Single-column crop of the v3 arc grids on the closeup-portrait prompt — chained left, straight right, 12 checkpoint rows. Shows both the base-model realism attractor (top rows) and the chained-run advantage in eventually overriding it (mint hair at late checkpoints).</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Figure 6 — Anime style comparison (244-image dataset)</div>
+  <div class="pair">
+    <div><img src="figures/fig6a-anime-chained.jpg" alt="anime chained"><div class="sub-caption">chained 1024×1024</div></div>
+    <div><img src="figures/fig6b-anime-straight.jpg" alt="anime straight"><div class="sub-caption">straight 1024×1024</div></div>
+  </div>
+  <figcaption>Anime style progression grid, full chained vs straight composites at 1024×1024. Style competence converges; differentiating evidence comes from the stress tests, not the main progression grid at this dataset size.</figcaption>
+</figure>
+
+<h3>Additional reference composites (not inlined in §6)</h3>
+
+<figure class="wide-fig">
+  <div class="label">Full v3 arc — linnea, no suffix</div>
+  <div class="pair">
+    <div><img src="figures/ref-linnea-v3-arc-chained.jpg" alt="v3 arc chained"><div class="sub-caption">chained v3 arc</div></div>
+    <div><img src="figures/ref-linnea-v3-arc-straight.jpg" alt="v3 arc straight"><div class="sub-caption">straight v3 arc</div></div>
+  </div>
+  <figcaption>Full publication-grade linnea comparison grid — 12 prompts × 12 checkpoints (no_lora baseline row + 11 LoRA rows), no style suffix. The source grids that the side-profile 3-way and p2_closeup column figures were extracted from.</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Full v3 arc — linnea, with ", illustrated style" suffix</div>
+  <div class="pair">
+    <div><img src="figures/ref-linnea-v3-arc-illustrated-chained.jpg" alt="v3 arc chained illustrated"><div class="sub-caption">chained, suffix variant</div></div>
+    <div><img src="figures/ref-linnea-v3-arc-illustrated-straight.jpg" alt="v3 arc straight illustrated"><div class="sub-caption">straight, suffix variant</div></div>
+  </div>
+  <figcaption>Same prompts and checkpoints as the no-suffix v3 arc, but with <code>, illustrated style</code> appended to each prompt. Companion variant; trained style holds across both suffix-on and suffix-off conditions at endpoint.</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Full seed-variance composite (LoRA-applied, both halves)</div>
+  <div class="pair">
+    <div><img src="figures/ref-anime-seed-variance.jpg" alt="anime seed variance"><div class="sub-caption">anime, chained vs straight</div></div>
+    <div><img src="figures/ref-linnea-seed-variance.jpg" alt="linnea seed variance"><div class="sub-caption">linnea, chained vs straight</div></div>
+  </div>
+  <figcaption>Pre-baseline seed-variance composites: 4 prompts × 4 seeds × 2 runs per pair. The linnea half is the source the Figure 2 side-profile row was extracted from; the anime half rounds out the diagnostic across the style LoRA.</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Consolidation-phase probe (linnea, steps 27,250 → 35,750)</div>
+  <div class="pair">
+    <div><img src="figures/ref-consolidation-chained.jpg" alt="consolidation chained"><div class="sub-caption">chained, consolidation phase</div></div>
+    <div><img src="figures/ref-consolidation-straight.jpg" alt="consolidation straight"><div class="sub-caption">straight, consolidation phase</div></div>
+  </div>
+  <figcaption>The dense probe of Phase 4 (combined-dataset reintroduction) referenced in §5.2 — 10 checkpoint rows from step 27,250 through step 35,750 × 12 prompts. Source of the consolidation-phase observation that the chained model holds output quality steadily across reintroduction (preserved in <code>_old/</code> as the source data for §5.2's mechanism discussion).</figcaption>
+</figure>
+
+<figure class="wide-fig">
+  <div class="label">Archived v1 linnea portrait grids (768×1024)</div>
+  <div class="pair">
+    <div><img src="figures/ref-v1-portrait-chained.jpg" alt="v1 chained portrait"><div class="sub-caption">v1 chained, 768×1024</div></div>
+    <div><img src="figures/ref-v1-portrait-straight.jpg" alt="v1 straight portrait"><div class="sub-caption">v1 straight, 768×1024</div></div>
+  </div>
+  <figcaption>The original v1 portrait-aspect grids preserved for traceability of the §9 character-feature convergence finding (hair color). The p2_closeup column in these grids is where the convergence-vs-non-convergence pattern was first observed; the publication-grade v3 arc maintains the same pattern at 1024×1024 square (see Figure 5).</figcaption>
+</figure>
+
+</section>
+
+<hr>
+
+<footer style="font-family:Inter,system-ui,sans-serif; font-size:13px; color:var(--muted); text-align:center; margin-top:60px; line-height:1.7;">
+  <p><strong>Forgetting on Purpose</strong> &middot; Minta Carlson, Timothy Bielec &middot; Alvdansen Labs &middot; May 2026</p>
+  <p>Article text and figures licensed <a href="https://creativecommons.org/licenses/by/4.0/" style="color:var(--accent);">CC BY 4.0</a>. Source on <a href="https://github.com/alvdansen/forgetting-on-purpose" style="color:var(--accent);">GitHub</a>.</p>
+</footer>
+
+</div>
+</body>
+</html>
